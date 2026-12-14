@@ -51,6 +51,7 @@ nav.steps { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scro
 nav.steps button { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: 500 13px var(--body); padding: 6px 11px; border-radius: 999px; cursor: pointer; }
 nav.steps button .n { font: 500 11px var(--mono); }
 nav.steps button[aria-current="step"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+[hidden] { display: none !important; }
 .slide { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 36px; align-items: start; }
 .slide.wide { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 @media (max-width: 860px) { .slide { grid-template-columns: minmax(0, 1fr); gap: 22px; } }
