@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="An interactive, no-math-background explainer of how machine learning models train: loss, loss slopes, the chain rule and gradient descent, built around one tiny Celsius-to-Fahrenheit model.">
+<meta property="og:title" content="How Models Learn">
+<meta property="og:description" content="Interactive explainer: how a model learns, step by step, from one tiny example.">
+<title>How Models Learn</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one concept per step. Explanation and controls on the left, live charts on the right; stacks on phones. Graph-paper notebook feel. */
+:root {
+  --bg: #F3F5F8;
+  --surface: #FFFFFF;
+  --code-bg: #EAEEF4;
+  --fg: #17202C;
+  --muted: #5A6577;
+  --line: #D9DFE8;
+  --grid: #E6EAF0;
+  --axis: #A3ADBC;
+  --ink: #2356D3;
+  --on-ink: #FFFFFF;
+  --err: #CF3A4E;
+  --ok: #17936A;
+  --amber: #C77700;
+  --display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --body: 'Inter', system-ui, -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E131A; --surface: #151C26; --code-bg: #1C2532; --fg: #E5EAF1; --muted: #98A4B6;
+    --line: #273142; --grid: #1F2835; --axis: #4C586B; --ink: #6F9BFF; --on-ink: #0E131A;
+    --err: #FF6E80; --ok: #3FD49C; --amber: #FFB44A; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E131A; --surface: #151C26; --code-bg: #1C2532; --fg: #E5EAF1; --muted: #98A4B6;
+  --line: #273142; --grid: #1F2835; --axis: #4C586B; --ink: #6F9BFF; --on-ink: #0E131A;
+  --err: #FF6E80; --ok: #3FD49C; --amber: #FFB44A; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+.app { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; }
+header.top { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
+.brand { font: 600 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+nav.steps { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+nav.steps button { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: 500 13px var(--body); padding: 6px 11px; border-radius: 999px; cursor: pointer; }
+nav.steps button .n { font: 500 11px var(--mono); }
+nav.steps button[aria-current="step"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.slide { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 36px; align-items: start; }
+.slide.wide { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@media (max-width: 860px) { .slide { grid-template-columns: minmax(0, 1fr); gap: 22px; } }
+.text { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.eyebrow { font: 500 12px var(--mono); color: var(--ink); letter-spacing: .06em; text-transform: uppercase; }
+h2 { font-family: var(--display); font-weight: 600; font-size: clamp(26px, 3.2vw, 36px); line-height: 1.12; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+p { margin: 0; max-width: 64ch; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+code, .mono { font-family: var(--mono); font-size: .9em; }
+.code { font-family: var(--mono); font-size: 13px; line-height: 1.6; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto; white-space: pre; margin: 0; }
+.file { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.file .name { font: 500 11.5px var(--mono); color: var(--muted); }
+.files { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 480px) { .files { grid-template-columns: minmax(0, 1fr); } }
+.ctls { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.ctl { display: grid; grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) 4.6rem; gap: 10px; align-items: center; font-size: 13.5px; }
+.ctl .lab { display: flex; flex-direction: column; line-height: 1.25; }
+.ctl .lab small { color: var(--muted); font-size: 11.5px; }
+.ctl output { font: 500 13px var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--ink); margin: 0; }
+.viz { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+canvas { width: 100%; max-width: 100%; display: block; aspect-ratio: 4 / 3; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+canvas.short { aspect-ratio: 16 / 9; }
+canvas.sq { aspect-ratio: 5 / 4; }
+.readout { font: 13px/1.75 var(--mono); font-variant-numeric: tabular-nums; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
+.readout div { white-space: nowrap; }
+.scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.score { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.score .k { font-size: 12px; color: var(--muted); }
+.score .v { font: 600 26px var(--display); font-variant-numeric: tabular-nums; }
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+table.t { border-collapse: collapse; width: 100%; font: 12.5px var(--mono); font-variant-numeric: tabular-nums; }
+.t th, .t td { padding: 5px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.t th { color: var(--muted); font: 500 11.5px var(--body); }
+.t tr:last-child td { border-bottom: 0; font-weight: 500; }
+.err { color: var(--err); } .ok { color: var(--ok); } .ink { color: var(--ink); } .amber { color: var(--amber); }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+button.b { font: 500 14px var(--body); padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+button.b.primary { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+button.b:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.note { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; font-size: 14px; max-width: 64ch; }
+.verdict { font-weight: 600; }
+.flow { font: 14px var(--mono); display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-variant-numeric: tabular-nums; }
+.flow .chip { padding: 3px 8px; border-radius: 6px; background: var(--code-bg); }
+.flow .arrow { color: var(--muted); }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 860px) { .trio { grid-template-columns: minmax(0, 1fr); } }
+.panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.panel h3 { margin: 0; font: 600 15px var(--display); }
+.panel p { font-size: 13.5px; color: var(--muted); }
+.ctl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+@media (max-width: 860px) { .ctl-grid { grid-template-columns: minmax(0, 1fr); } }
+.loop { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 860px) { .loop { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .loop { grid-template-columns: minmax(0, 1fr); } }
+.loop .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.loop .card .n { font: 500 12px var(--mono); color: var(--ink); }
+.loop .card h3 { margin: 0; font: 600 16px var(--display); }
+.loop .card p { font-size: 13px; color: var(--muted); }
+.loop .card code { font-size: 12px; overflow-wrap: anywhere; }
+dl.gloss { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }
+dl.gloss dt { font-weight: 600; }
+dl.gloss dd { margin: 0; color: var(--muted); }
+@media (max-width: 480px) { dl.gloss { grid-template-columns: minmax(0, 1fr); } dl.gloss dd { margin-bottom: 6px; } }
+ol.bp { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 860px) { ol.bp { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { ol.bp { grid-template-columns: minmax(0, 1fr); } }
+ol.bp li { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+ol.bp li.rep { border-style: dashed; border-color: var(--amber); }
+ol.bp .n { font: 500 12px var(--mono); color: var(--ink); display: flex; gap: 8px; align-items: center; }
+ol.bp .tag { font: 500 10.5px var(--mono); color: var(--amber); letter-spacing: .05em; text-transform: uppercase; }
+ol.bp h3 { margin: 0; font: 600 16px var(--display); }
+ol.bp p { font-size: 13.5px; color: var(--muted); flex: 1; }
+button.go { align-self: flex-start; font: 500 12.5px var(--body); color: var(--ink); background: none; border: 0; padding: 2px 0; cursor: pointer; }
+button.go:hover { text-decoration: underline; }
+.chainrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font: 14px var(--mono); font-variant-numeric: tabular-nums; }
+.chainrow .node { padding: 5px 10px; border-radius: 6px; background: var(--code-bg); display: flex; flex-direction: column; line-height: 1.3; }
+.chainrow .node small { font: 500 11px var(--body); color: var(--muted); }
+.chainrow .link { color: var(--amber); font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
+.chainrow .lead { font: 500 12.5px var(--body); color: var(--muted); flex-basis: 100%; }
+.chainrow.nudge .node { background: none; border: 1px dashed var(--line); }
+.quad { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .quad { grid-template-columns: minmax(0, 1fr); } }
+footer.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); }
+#count { font: 500 13px var(--mono); color: var(--muted); }
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">How models learn · interactive notes</div>
+    <nav class="steps" id="steps" aria-label="Steps"></nav>
+  </header>
+
+  <main id="main">
+
+    <!-- 0 -->
+    <section class="slide wide" data-id="big-picture" data-name="Big picture">
+      <div class="text">
+        <div class="eyebrow">Step 0 · The big picture</div>
+        <h2>How a model gets trained, start to finish</h2>
+        <p>Every other step in these notes zooms into one stage below. Stages 3 to 6 repeat thousands of times, and that repetition is what "training" means.</p>
+      </div>
+      <ol class="bp">
+        <li>
+          <span class="n">1</span>
+          <h3>Two files make a model</h3>
+          <p>A function file (the architecture: the shape of the formula, such as a transformer) and a weights file (the numbers that go into it).</p>
+          <button class="go" data-go="model">See step 1 →</button>
+        </li>
+        <li>
+          <span class="n">2</span>
+          <h3>Start with random weights</h3>
+          <p>The weights file begins as random numbers, so the model's first answers are garbage.</p>
+        </li>
+        <li class="rep">
+          <span class="n">3 <span class="tag">repeats</span></span>
+          <h3>Predict on training data</h3>
+          <p>Training data is inputs with the right answers attached. The model makes a guess for each input.</p>
+          <button class="go" data-go="model">See step 1 →</button>
+        </li>
+        <li class="rep">
+          <span class="n">4 <span class="tag">repeats</span></span>
+          <h3>Score with the loss</h3>
+          <p>The loss function compares guesses to right answers and produces one number for how wrong the model is.</p>
+          <button class="go" data-go="loss">See step 2 →</button>
+        </li>
+        <li class="rep">
+          <span class="n">5 <span class="tag">repeats</span></span>
+          <h3>Find the slopes (backpropagation)</h3>
+          <p>For every weight: which direction lowers the loss, and how steep the slope is. Calculus does this. It only measures; it moves nothing.</p>
+          <button class="go" data-go="slope">See steps 3–4 →</button>
+        </li>
+        <li class="rep">
+          <span class="n">6 <span class="tag">repeats</span></span>
+          <h3>Step downhill (the optimizer)</h3>
+          <p>Every weight moves by <b>learning rate × slope</b>. The learning rate is the step size, a knob you choose. Common optimizers: SGD (plain) and Adam.</p>
+          <button class="go" data-go="descent">See step 5 →</button>
+        </li>
+        <li>
+          <span class="n">7</span>
+          <h3>Repeat</h3>
+          <p>Back to stage 3. Each round re-measures from the new weights, so overshoots and weights affecting each other get corrected next round. Stop when the loss stops improving.</p>
+          <button class="go" data-go="descent">See step 5 →</button>
+        </li>
+        <li>
+          <span class="n">8</span>
+          <h3>Ship the trained weights</h3>
+          <p>Function file + trained weights file = your model. Running it on new inputs, with no answers attached, is called <b>inference</b>.</p>
+          <button class="go" data-go="loop">See step 9 →</button>
+        </li>
+      </ol>
+      <p class="note">Steps 6 to 8 of these notes answer a different question: what shapes the function file can take (layers, and the bend between them).</p>
+    </section>
+
+    <!-- 1 -->
+    <section class="slide" data-id="model" data-name="A model" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 1 · What a model is</div>
+        <h2>A formula plus a file of numbers</h2>
+        <p>The formula is code. The numbers are the <b>weights</b>. Neither does anything alone: the code needs numbers to plug in, and the numbers mean nothing without the code.</p>
+        <div class="files">
+          <div class="file"><span class="name">weights.json</span><pre class="code" id="m-json"></pre></div>
+          <div class="file"><span class="name">model.py</span><pre class="code">def predict(x):
+    return w * x + b</pre></div>
+        </div>
+        <p><b>x</b> is the input you hand it each time. <b>y</b> is the answer it computes. Neither is stored anywhere.</p>
+        <div class="ctls">
+          <label class="ctl"><span class="lab">Input x<small>°C you ask about</small></span><input type="range" id="m-x" min="0" max="40" step="1"><output id="m-x-o"></output></label>
+          <label class="ctl"><span class="lab">Weight w<small>multiply by</small></span><input type="range" id="m-w" min="0" max="3" step="0.01"><output id="m-w-o"></output></label>
+          <label class="ctl"><span class="lab">Weight b<small>then add</small></span><input type="range" id="m-b" min="-10" max="60" step="0.1"><output id="m-b-o"></output></label>
+        </div>
+        <p class="muted small">Drag w and b until the blue line runs through every dot. Training does exactly this, except a program does the dragging. (Stuck? The real values are w = 1.8, b = 32.)</p>
+      </div>
+      <div class="viz">
+        <canvas id="cv-model" aria-label="Celsius to Fahrenheit: real conversions as dots, the model's prediction as a line"></canvas>
+        <div class="readout" id="m-read"></div>
+      </div>
+    </section>
+
+    <!-- 2 -->
+    <section class="slide" data-id="loss" data-name="Loss" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 2 · Loss</div>
+        <h2>One number for how wrong the model is</h2>
+        <p>Each <span class="err">red line</span> is one miss: the gap between what the model predicted and the right answer.</p>
+        <p>To turn six misses into one score: square each gap, then average them. That average is the <b>loss</b>. Training means one thing: make this number smaller.</p>
+        <div class="ctls">
+          <label class="ctl"><span class="lab">Weight w</span><input type="range" id="l-w" min="0" max="3" step="0.01"><output id="l-w-o"></output></label>
+          <label class="ctl"><span class="lab">Weight b</span><input type="range" id="l-b" min="-10" max="60" step="0.1"><output id="l-b-o"></output></label>
+        </div>
+        <p class="note"><b>Why square instead of absolute value?</b> Both work. Squaring punishes big misses far more (off by 10 costs 100, off by 1 costs 1), so the model fixes its worst mistakes first. Compare the two scores as you drag.</p>
+      </div>
+      <div class="viz">
+        <canvas id="cv-loss" class="short" aria-label="Prediction line with error gaps drawn to each dot"></canvas>
+        <div class="scores">
+          <div class="score"><span class="k">Loss: average of squared misses</span><span class="v" id="l-mse"></span></div>
+          <div class="score"><span class="k">For comparison: average absolute miss</span><span class="v" id="l-mae"></span></div>
+        </div>
+        <div class="tablewrap"><table class="t" id="l-table"></table></div>
+      </div>
+    </section>
+
+    <!-- 3 -->
+    <section class="slide" data-id="slope" data-name="Slope" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 3 · The derivative</div>
+        <h2>Which way is downhill?</h2>
+        <p>To keep this drawable, freeze b at 32 and only change w. Every possible w now has a loss. Plot them all and you get this bowl. The best w sits at the bottom.</p>
+        <p>The <b>derivative</b> is the <span class="amber">slope of the bowl</span> where you're standing: the <b>loss slope for w</b>. It answers one question: <i>if I nudge w up a tiny bit, does the loss go up or down, and how fast?</i></p>
+        <div class="ctls">
+          <label class="ctl"><span class="lab">Weight w<small>where you're standing</small></span><input type="range" id="s-w" min="0.6" max="3" step="0.01"><output id="s-w-o"></output></label>
+        </div>
+        <p class="verdict" id="s-verdict"></p>
+        <p class="note">You can measure the slope by nudging (first block on the right). But that costs one extra run per weight, which is hopeless with billions of weights. Calculus gives a formula (second block) that produces every weight's slope in one pass. In PyTorch that is <code>loss.backward()</code>.</p>
+      </div>
+      <div class="viz">
+        <canvas id="cv-slope" aria-label="Loss for each value of w, forming a bowl, with the slope drawn at the current w"></canvas>
+        <div class="readout" id="s-read"></div>
+      </div>
+    </section>
+
+    <!-- 4: chain -->
+    <section class="slide wide" data-id="chain" data-name="The chain" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 4 · The chain rule</div>
+        <h2>Turning a knob ripples down a chain</h2>
+        <p>Follow <b>one row</b> of training data (40°C, right answer 104) and <b>one knob</b> (w). The other knob, b, stays at −1.2.</p>
+        <p>Turning the w knob doesn't touch the score directly. It moves the guess, which moves the miss, which moves the squared miss. Each link has its own shape, and its own slope at the point you're at. <b>Multiply the link slopes and you get the slope from start to end.</b> That is the chain rule. Backpropagation is this, done automatically for every knob.</p>
+      </div>
+      <div class="ctls">
+        <label class="ctl"><span class="lab">Knob w<small>where you are now</small></span><input type="range" id="c-w" min="0" max="3" step="0.01"><output id="c-w-o"></output></label>
+      </div>
+      <div class="chainrow" id="c-values" aria-live="polite"></div>
+      <div class="chainrow nudge" id="c-nudge"></div>
+      <div class="quad">
+        <div class="panel">
+          <h3>Link 1 · knob → guess</h3>
+          <canvas id="cv-c1" class="short" aria-label="Guess against the w knob: a straight line"></canvas>
+          <p>guess = w · 40 − 1.2. A straight line, so its slope is <b class="amber">40</b> everywhere: the temperature.</p>
+        </div>
+        <div class="panel">
+          <h3>Link 2 · guess → miss</h3>
+          <canvas id="cv-c2" class="short" aria-label="Miss against the guess: a straight line"></canvas>
+          <p>miss = guess − 104. A straight line, so its slope is <b class="amber">1</b> everywhere.</p>
+        </div>
+        <div class="panel">
+          <h3>Link 3 · miss → squared miss</h3>
+          <canvas id="cv-c3" class="short" aria-label="Squared miss against the miss: a curve"></canvas>
+          <p>A curve, so its slope depends on where you are. The calculus rule says it's 2 · miss: <b class="amber" id="c-s3"></b> right now.</p>
+        </div>
+        <div class="panel">
+          <h3>Whole chain · knob → squared miss</h3>
+          <canvas id="cv-c4" class="short" aria-label="Squared miss against the w knob, with its slope at the current point"></canvas>
+          <p>The slope we actually want. Multiply the three link slopes: <b class="amber" id="c-s4"></b></p>
+        </div>
+      </div>
+      <p class="note">This is one row. The full loss slope for w does this for every row and averages the results, because the loss is the average of the rows (step 2).</p>
+    </section>
+
+    <!-- 5 -->
+    <section class="slide" data-id="descent" data-name="Descent" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 5 · Gradient descent</div>
+        <h2>Walk downhill, one step at a time</h2>
+        <p>The whole rule: <b>new w = w − step size × loss slope</b>. A negative slope makes w bigger. A positive slope makes it smaller. Near the bottom the slope flattens, so the steps shrink on their own.</p>
+        <p>The step size is called the <b>learning rate</b>. Try each one, from tiny to too big.</p>
+        <div class="ctls">
+          <label class="ctl"><span class="lab">Learning rate (step size)<small id="d-lr-name"></small></span><input type="range" id="d-lr" min="0" max="4" step="1"><output id="d-lr-o"></output></label>
+          <div class="btns">
+            <button class="b primary" id="d-step">Take one step</button>
+            <button class="b" id="d-run">Run 20 steps</button>
+            <button class="b" id="d-reset">Reset</button>
+          </div>
+        </div>
+        <div class="readout" id="d-read"></div>
+        <p class="note">With both w and b free, the bowl becomes a valley in two directions, and each step moves both. A real model does this with billions of weights at once. That is all training is.</p>
+      </div>
+      <div class="viz">
+        <canvas id="cv-d-bowl" class="short" aria-label="The loss bowl with each step of gradient descent marked"></canvas>
+        <canvas id="cv-d-fit" class="short" aria-label="The model's line moving toward the data as w changes"></canvas>
+      </div>
+    </section>
+
+    <!-- 5 -->
+    <section class="slide" data-id="line-limit" data-name="Line limit" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 6 · Where one line fails</div>
+        <h2>Some patterns aren't straight</h2>
+        <p>A phone plan: <b>$20 flat for up to 5 GB, then $10 for each GB over</b>. The dots are real bills.</p>
+        <p>Try to fit them with one line, the same one-layer model as Celsius.</p>
+        <div class="ctls">
+          <label class="ctl"><span class="lab">Weight w</span><input type="range" id="f-w" min="0" max="10" step="0.1"><output id="f-w-o"></output></label>
+          <label class="ctl"><span class="lab">Weight b</span><input type="range" id="f-b" min="-20" max="60" step="1"><output id="f-b-o"></output></label>
+          <div class="btns"><button class="b" id="f-best">Show the best possible line</button></div>
+        </div>
+        <div class="scores">
+          <div class="score"><span class="k">Your line's loss</span><span class="v" id="f-loss"></span></div>
+          <div class="score"><span class="k">Best line's loss</span><span class="v" id="f-best-loss">?</span></div>
+        </div>
+        <p>Even the best straight line misses, because a line can't change direction. We need a way to put a bend in it.</p>
+      </div>
+      <div class="viz">
+        <canvas id="cv-line" aria-label="Phone bills that are flat and then rise, with a single straight line trying to fit them"></canvas>
+      </div>
+    </section>
+
+    <!-- 6 -->
+    <section class="slide wide" data-id="bend" data-name="The bend" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 7 · Two layers and a bend</div>
+        <h2>Follow one input through the model</h2>
+        <p>Here's the phone plan as a 2-layer model with four weights. Move the input and watch it pass through each stage, left to right.</p>
+      </div>
+      <div class="flow" id="b-flow" aria-live="polite"></div>
+      <div class="trio">
+        <div class="panel">
+          <h3>1 · Layer 1: <span class="mono">h = w1·x + b1</span></h3>
+          <canvas id="cv-b1" class="sq" aria-label="Layer 1 output, a straight line"></canvas>
+          <p>A plain straight line. The <span class="err">dashed red part</span> is below zero, and the next stage throws it away.</p>
+        </div>
+        <div class="panel">
+          <h3>2 · The bend: <span class="mono">max(0, h)</span></h3>
+          <canvas id="cv-b2" class="sq" aria-label="After the bend: flat at zero, then rising"></canvas>
+          <p>Negatives become 0. The line is now flat, then rises. This bend is called <b>ReLU</b>.</p>
+        </div>
+        <div class="panel">
+          <h3>3 · Layer 2: <span class="mono">cost = w2·bent + b2</span></h3>
+          <canvas id="cv-b3" class="sq" aria-label="Layer 2 output: the predicted cost, compared with real bills"></canvas>
+          <p>Stretches and lifts the bent shape into prices. The dots are the real bills.</p>
+        </div>
+      </div>
+      <div class="ctl-grid">
+        <label class="ctl"><span class="lab">Input x<small>GB used</small></span><input type="range" id="b-x" min="0" max="12" step="0.5"><output id="b-x-o"></output></label>
+        <label class="ctl"><span class="lab">w1<small>layer 1 multiply</small></span><input type="range" id="b-w1" min="0.2" max="3" step="0.1"><output id="b-w1-o"></output></label>
+        <label class="ctl"><span class="lab">b1<small>moves the bend</small></span><input type="range" id="b-b1" min="-10" max="0" step="0.5"><output id="b-b1-o"></output></label>
+        <label class="ctl"><span class="lab">w2<small>steepness after bend</small></span><input type="range" id="b-w2" min="0" max="20" step="0.5"><output id="b-w2-o"></output></label>
+        <label class="ctl"><span class="lab">b2<small>flat base price</small></span><input type="range" id="b-b2" min="0" max="40" step="1"><output id="b-b2-o"></output></label>
+        <div class="small muted" id="b-where"></div>
+      </div>
+      <p class="note">Training would find these four numbers from billing examples, the same way it finds 1.8 and 32 for Celsius. Nobody types them in.</p>
+    </section>
+
+    <!-- 7 -->
+    <section class="slide" data-id="many-bends" data-name="More bends" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 8 · Why the bend matters</div>
+        <h2>More bends, more shapes</h2>
+        <p>Why not stack two plain layers? Without a bend between them they collapse into one line:</p>
+        <pre class="code">layer 1:   y = 2x + 1
+layer 2:   z = 3y − 4
+together:  z = 3(2x + 1) − 4 = 6x − 1   ← still a line</pre>
+        <p>Each bend unit adds one kink. Add enough kinks and you can trace almost any curve.</p>
+        <div class="ctls">
+          <label class="ctl"><span class="lab">Bend units</span><input type="range" id="n-n" min="0" max="15" step="1"><output id="n-n-o"></output></label>
+        </div>
+        <div class="readout" id="n-read"></div>
+        <p class="note">Here the bends are spread evenly by hand. In a real network, training decides where each bend goes and how steep each piece is. An LLM uses this same recipe at enormous scale: many layers, billions of weights, and words as input instead of gigabytes.</p>
+      </div>
+      <div class="viz">
+        <canvas id="cv-many" aria-label="A curved target traced by straight pieces joined at bends"></canvas>
+      </div>
+    </section>
+
+    <!-- 8 -->
+    <section class="slide wide" data-id="loop" data-name="The loop" hidden>
+      <div class="text">
+        <div class="eyebrow">Step 9 · Putting it together</div>
+        <h2>The training loop</h2>
+        <p>Every model, from Celsius to an LLM, trains with these four steps, repeated thousands of times.</p>
+      </div>
+      <div class="loop">
+        <div class="card"><span class="n">1</span><h3>Predict</h3><p>Run the inputs through the layers.</p><code>pred = model(x)</code></div>
+        <div class="card"><span class="n">2</span><h3>Score</h3><p>The loss function says how wrong.</p><code>loss = loss_fn(pred, y)</code></div>
+        <div class="card"><span class="n">3</span><h3>Find slopes</h3><p>Derivative for every weight, in one pass.</p><code>loss.backward()</code></div>
+        <div class="card"><span class="n">4</span><h3>Step downhill</h3><p>The optimizer nudges every weight.</p><code>optimizer.step()</code></div>
+      </div>
+      <div class="slide" style="gap:28px">
+        <div class="text">
+          <p class="muted small">The Celsius model in PyTorch. Every line maps to a step above.</p>
+<pre class="code">import torch
+from torch import nn
+
+model = nn.Linear(1, 1)        # w and b, random at first
+loss_fn = nn.MSELoss()         # average of squared misses
+opt = torch.optim.SGD(model.parameters(), lr=0.0003)
+
+for step in range(5000):
+    pred = model(x)            # 1. predict
+    loss = loss_fn(pred, y)    # 2. score
+    opt.zero_grad()            #    clear last round's slopes
+    loss.backward()            # 3. find slopes
+    opt.step()                 # 4. step downhill</pre>
+          <p>Next: write this same loop in plain Python, with the slope formula by hand. Then swap in PyTorch and watch each line replace something you wrote.</p>
+        </div>
+        <div class="text">
+          <dl class="gloss">
+            <dt>Weight</dt><dd>One adjustable number in the formula. A model file is all of them.</dd>
+            <dt>Layer</dt><dd>One "multiply and add" stage. <code>nn.Linear</code> in PyTorch.</dd>
+            <dt>ReLU</dt><dd>The bend between layers: negatives become 0. Also called an activation.</dd>
+            <dt>Loss</dt><dd>One number for how wrong the model is. Smaller is better.</dd>
+            <dt>Gradient</dt><dd>The slope of the loss for every weight at once. The derivative, for many weights.</dd>
+            <dt>Learning rate</dt><dd>Step size. Too small is slow, too big blows up.</dd>
+            <dt>Optimizer</dt><dd>The rule that turns slopes into weight changes. SGD is the plain one; Adam is the common default.</dd>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="pager">
+    <button class="b" id="prev">← Back</button>
+    <span id="count"></span>
+    <button class="b primary" id="next">Next →</button>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const MONO = "'JetBrains Mono', ui-monospace, Menlo, monospace";
+  const BODY = "'Inter', system-ui, sans-serif";
+  const fmt = (v, d = 2) => {
+    let s = Number(v).toFixed(d);
+    if (Number(s) === 0) s = s.replace('-', '');
+    return s.replace('-', '−');
+  };
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- plotting helper ----------
+  function makePlot(cv, o) {
+    const r = cv.getBoundingClientRect();
+    if (r.width < 10) return null;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const W = r.width, H = r.height;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const P = { l: 54, r: 14, t: 14, b: 42 };
+    const sx = x => P.l + (x - o.x0) / (o.x1 - o.x0) * (W - P.l - P.r);
+    const sy = y => H - P.b - (y - o.y0) / (o.y1 - o.y0) * (H - P.t - P.b);
+    const grid = css('--grid'), muted = css('--muted'), axis = css('--axis');
+    ctx.lineWidth = 1;
+    ctx.font = `11px ${MONO}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (const t of o.xt) {
+      const X = Math.round(sx(t)) + .5;
+      ctx.strokeStyle = t === 0 ? axis : grid;
+      ctx.beginPath(); ctx.moveTo(X, P.t); ctx.lineTo(X, H - P.b); ctx.stroke();
+      ctx.fillStyle = muted; ctx.fillText(o.xf ? o.xf(t) : fmt(t, 0), X, H - P.b + 6);
+    }
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (const t of o.yt) {
+      const Y = Math.round(sy(t)) + .5;
+      ctx.strokeStyle = t === 0 ? axis : grid;
+      ctx.beginPath(); ctx.moveTo(P.l, Y); ctx.lineTo(W - P.r, Y); ctx.stroke();
+      ctx.fillStyle = muted; ctx.fillText(o.yf ? o.yf(t) : fmt(t, 0), P.l - 6, Y);
+    }
+    ctx.font = `500 11.5px ${BODY}`; ctx.fillStyle = muted;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText(o.xl, P.l + (W - P.l - P.r) / 2, H - 3);
+    ctx.save(); ctx.translate(11, P.t + (H - P.t - P.b) / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textBaseline = 'middle'; ctx.fillText(o.yl, 0, 0); ctx.restore();
+
+    const inner = fn => { ctx.save(); ctx.beginPath(); ctx.rect(P.l, P.t, W - P.l - P.r, H - P.t - P.b); ctx.clip(); fn(); ctx.restore(); };
+    const cy = y => sy(Math.max(Math.min(y, 1e5), -1e5));
+    return {
+      ctx, sx, sy, W, H, P,
+      fn(f, color, w = 2.5, dash = [], from = o.x0, to = o.x1) {
+        if (to <= from) return;
+        inner(() => {
+          ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+          ctx.beginPath();
+          const n = 300;
+          for (let i = 0; i <= n; i++) { const x = from + (to - from) * i / n; const X = sx(x), Y = cy(f(x)); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }
+          ctx.stroke();
+        });
+      },
+      seg(xa, ya, xb, yb, color, w = 1.5, dash = []) {
+        inner(() => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx(xa), cy(ya)); ctx.lineTo(sx(xb), cy(yb)); ctx.stroke(); });
+      },
+      dot(x, y, color, rad = 4.5, ring = false) {
+        inner(() => {
+          ctx.beginPath(); ctx.arc(sx(x), cy(y), rad, 0, Math.PI * 2);
+          if (ring) { ctx.fillStyle = css('--surface'); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = color; ctx.stroke(); }
+          else { ctx.fillStyle = color; ctx.fill(); }
+        });
+      },
+      text(x, y, s, color, align = 'left', dx = 0, dy = 0) {
+        ctx.font = `500 12px ${BODY}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+        ctx.fillText(s, sx(x) + dx, cy(y) + dy);
+      }
+    };
+  }
+
+  // ---------- Celsius data + shared state ----------
+  const CX = [0, 10, 20, 30, 40];
+  const CY = CX.map(c => 1.8 * c + 32);
+  const C = { w: 0.3, b: -1.2, x: 40 };
+  const celsiusAxes = { x0: -15, x1: 45, y0: -20, y1: 130, xt: [-10, 0, 10, 20, 30, 40], yt: [0, 25, 50, 75, 100, 125], xl: '°C  (input x)', yl: '°F  (output y)' };
+
+  function syncCelsius() {
+    for (const p of ['m', 'l']) {
+      $(`#${p}-w`).value = C.w; $(`#${p}-w-o`).textContent = fmt(C.w, 2);
+      $(`#${p}-b`).value = C.b; $(`#${p}-b-o`).textContent = fmt(C.b, 1);
+    }
+    $('#m-x').value = C.x; $('#m-x-o').textContent = fmt(C.x, 0) + '°C';
+  }
+  for (const p of ['m', 'l']) {
+    $(`#${p}-w`).addEventListener('input', e => { C.w = +e.target.value; renderCurrent(); });
+    $(`#${p}-b`).addEventListener('input', e => { C.b = +e.target.value; renderCurrent(); });
+  }
+  $('#m-x').addEventListener('input', e => { C.x = +e.target.value; renderCurrent(); });
+
+  function renderModel() {
+    syncCelsius();
+    const y = C.w * C.x + C.b, truth = 1.8 * C.x + 32;
+    $('#m-json').textContent = `{ "w": ${C.w.toFixed(2)}, "b": ${C.b.toFixed(1)} }`;
+    $('#m-read').innerHTML =
+      `<div>x = <b>${fmt(C.x, 0)}</b>   →   predict(${fmt(C.x, 0)}) = ${fmt(C.w, 2)} × ${fmt(C.x, 0)} + ${fmt(C.b, 1)} = <b class="ink">${fmt(y, 1)} °F</b></div>` +
+      `<div class="muted">correct answer: ${fmt(truth, 1)} °F  ·  off by ${fmt(Math.abs(y - truth), 1)}</div>`;
+    const p = makePlot($('#cv-model'), celsiusAxes); if (!p) return;
+    const ink = css('--ink'), fg = css('--fg'), muted = css('--muted');
+    p.fn(x => C.w * x + C.b, ink, 2.5);
+    CX.forEach((c, i) => p.dot(c, CY[i], fg, 4.5));
+    p.seg(C.x, -20, C.x, y, muted, 1.2, [4, 4]);
+    p.seg(-15, y, C.x, y, muted, 1.2, [4, 4]);
+    p.dot(C.x, y, ink, 6, true);
+    p.text(C.x, y, `y = ${fmt(y, 1)}`, ink, C.x > 25 ? 'right' : 'left', C.x > 25 ? -12 : 12, -14);
+  }
+
+  function renderLoss() {
+    syncCelsius();
+    const preds = CX.map(c => C.w * c + C.b);
+    const errs = preds.map((p, i) => p - CY[i]);
+    const mse = errs.reduce((a, e) => a + e * e, 0) / errs.length;
+    const mae = errs.reduce((a, e) => a + Math.abs(e), 0) / errs.length;
+    $('#l-mse').textContent = fmt(mse, 1);
+    $('#l-mae').textContent = fmt(mae, 1);
+    let rows = `<tr><th>°C</th><th>right °F</th><th>predicted</th><th>miss</th><th>miss²</th></tr>`;
+    CX.forEach((c, i) => {
+      rows += `<tr><td>${c}</td><td>${fmt(CY[i], 1)}</td><td>${fmt(preds[i], 1)}</td><td class="err">${fmt(errs[i], 1)}</td><td>${fmt(errs[i] * errs[i], 1)}</td></tr>`;
+    });
+    rows += `<tr><td colspan="4" style="text-align:right">average of miss² = loss</td><td class="ink">${fmt(mse, 1)}</td></tr>`;
+    $('#l-table').innerHTML = rows;
+    const p = makePlot($('#cv-loss'), celsiusAxes); if (!p) return;
+    const ink = css('--ink'), fg = css('--fg'), err = css('--err');
+    p.fn(x => C.w * x + C.b, ink, 2.5);
+    CX.forEach((c, i) => { p.seg(c, CY[i], c, preds[i], err, 2.5); });
+    CX.forEach((c, i) => p.dot(c, CY[i], fg, 4.5));
+  }
+
+  // ---------- slope + descent (b frozen at 32) ----------
+  const lossW = w => CX.reduce((a, c, i) => a + (w * c + 32 - CY[i]) ** 2, 0) / CX.length;
+  const gradW = w => CX.reduce((a, c, i) => a + 2 * (w * c + 32 - CY[i]) * c, 0) / CX.length;
+  const bowlAxes = { x0: 0.6, x1: 3.0, y0: 0, y1: 900, xt: [0.8, 1.2, 1.6, 2.0, 2.4, 2.8], yt: [0, 300, 600, 900], xf: t => t.toFixed(1), xl: 'w  (the weight)', yl: 'loss' };
+  const S = { w: 1.0 };
+  $('#s-w').addEventListener('input', e => { S.w = +e.target.value; renderCurrent(); });
+
+  function drawBowl(p) {
+    const fg = css('--fg'), ok = css('--ok');
+    p.fn(lossW, fg, 2);
+    p.seg(1.8, 0, 1.8, 60, ok, 2);
+    p.text(1.8, 60, 'bottom: w = 1.8', ok, 'center', 0, -10);
+  }
+
+  function renderSlope() {
+    $('#s-w').value = S.w; $('#s-w-o').textContent = fmt(S.w, 2);
+    const L = lossW(S.w), L2 = lossW(S.w + 0.01), d = L2 - L, g = gradW(S.w);
+    $('#s-read').innerHTML =
+      `<div class="muted">Measure it by nudging:</div>` +
+      `<div>loss at w = ${fmt(S.w, 2)}        ${fmt(L, 1)}</div>` +
+      `<div>loss at w = ${fmt(S.w + 0.01, 2)}        ${fmt(L2, 1)}   (changed by ${fmt(d, 2)})</div>` +
+      `<div>loss slope ≈ ${fmt(d, 2)} ÷ 0.01 = <b class="amber">${fmt(d / 0.01, 0)}</b></div>` +
+      `<div style="height:8px"></div>` +
+      `<div class="muted">Or use the calculus formula, no nudging:</div>` +
+      `<div>loss slope for w = average over rows of 2 · miss · temperature</div>` +
+      `<div>      = <b class="amber">${fmt(g, 0)}</b></div>`;
+    const v = $('#s-verdict');
+    if (Math.abs(g) < 20) { v.innerHTML = `<span class="ok">Loss slope is about 0: you're at the bottom. This w is the best one.</span>`; }
+    else if (g < 0) { v.innerHTML = `Loss slope is <span class="amber">negative</span>: increasing w makes the loss go down. Move right.`; }
+    else { v.innerHTML = `Loss slope is <span class="amber">positive</span>: increasing w makes the loss go up. Move left.`; }
+    const p = makePlot($('#cv-slope'), bowlAxes); if (!p) return;
+    const amber = css('--amber'), ink = css('--ink');
+    drawBowl(p);
+    const h = 0.28;
+    p.seg(S.w - h, L - g * h, S.w + h, L + g * h, amber, 3);
+    p.dot(S.w, L, ink, 7, true);
+    p.text(S.w, L, `you are here`, ink, S.w > 2.2 ? 'right' : 'left', S.w > 2.2 ? -14 : 14, -14);
+  }
+
+  // ---------- the chain (one row: 40°C, b = -1.2) ----------
+  const CH = { w: 0.3 };
+  $('#c-w').addEventListener('input', e => { CH.w = +e.target.value; renderCurrent(); });
+  function renderChain() {
+    const T = 40, R = 104, b = -1.2, w = CH.w;
+    const guess = w * T + b, miss = guess - R, sq = miss * miss;
+    const s1 = T, s2 = 1, s3 = 2 * miss, s4 = s1 * s2 * s3;
+    const d = 0.01, dg = s1 * d, dm = s2 * dg, pred = s3 * dm, actual = (miss + dm) ** 2 - sq;
+    $('#c-w').value = w; $('#c-w-o').textContent = fmt(w, 2);
+    const node = (label, val) => `<span class="node"><small>${label}</small>${val}</span>`;
+    const link = t => `<span class="link">→ ${t} →</span>`;
+    $('#c-values').innerHTML =
+      `<span class="lead">Where you are now, and each link's slope:</span>` +
+      node('knob w', fmt(w, 2)) + link('slope 40') +
+      node('guess', fmt(guess, 1)) + link('slope 1') +
+      node('miss', fmt(miss, 1)) + link(`slope 2·miss = ${fmt(s3, 1)}`) +
+      node('squared miss', fmt(sq, 1));
+    $('#c-nudge').innerHTML =
+      `<span class="lead">Turn the knob up by 0.01. Each link multiplies the change by its slope:</span>` +
+      node('w changes', '+0.01') + link('× 40') +
+      node('guess changes', (dg >= 0 ? '+' : '') + fmt(dg, 2)) + link('× 1') +
+      node('miss changes', (dm >= 0 ? '+' : '') + fmt(dm, 2)) + link(`× ${fmt(s3, 1)}`) +
+      node('squared miss changes', (pred >= 0 ? '+' : '') + fmt(pred, 1)) +
+      `<span class="lead">Recomputing it the long way gives ${(actual >= 0 ? '+' : '') + fmt(actual, 1)}. The tiny gap is the curve bending within that small step.</span>`;
+    $('#c-s3').textContent = fmt(s3, 1);
+    $('#c-s4').textContent = `40 · 1 · ${fmt(s3, 1)} = ${fmt(s4, 0)}`;
+    const ink = css('--ink'), amber = css('--amber'), fg = css('--fg');
+    const kf = t => t === 0 ? '0' : (t / 1000) + 'k';
+    const p1 = makePlot($('#cv-c1'), { x0: 0, x1: 3, y0: -10, y1: 125, xt: [0, 1, 2, 3], yt: [0, 40, 80, 120], xl: 'knob w', yl: 'guess' });
+    if (p1) { p1.fn(x => x * T + b, fg, 2); p1.seg(w - 0.4, guess - s1 * 0.4, w + 0.4, guess + s1 * 0.4, amber, 3); p1.dot(w, guess, ink, 6, true); }
+    const p2 = makePlot($('#cv-c2'), { x0: -10, x1: 125, y0: -115, y1: 25, xt: [0, 40, 80, 120], yt: [-100, -50, 0], xl: 'guess', yl: 'miss' });
+    if (p2) { p2.fn(x => x - R, fg, 2); p2.seg(guess - 18, miss - 18, guess + 18, miss + 18, amber, 3); p2.dot(guess, miss, ink, 6, true); }
+    const p3 = makePlot($('#cv-c3'), { x0: -115, x1: 25, y0: 0, y1: 13500, xt: [-100, -50, 0], yt: [0, 4000, 8000, 12000], yf: kf, xl: 'miss', yl: 'squared miss' });
+    if (p3) { p3.fn(x => x * x, fg, 2); p3.seg(miss - 18, sq - s3 * 18, miss + 18, sq + s3 * 18, amber, 3); p3.dot(miss, sq, ink, 6, true); }
+    const p4 = makePlot($('#cv-c4'), { x0: 0, x1: 3, y0: 0, y1: 13500, xt: [0, 1, 2, 3], yt: [0, 4000, 8000, 12000], yf: kf, xl: 'knob w', yl: 'squared miss' });
+    if (p4) { p4.fn(x => (x * T + b - R) ** 2, fg, 2); p4.seg(w - 0.4, sq - s4 * 0.4, w + 0.4, sq + s4 * 0.4, amber, 3); p4.dot(w, sq, ink, 6, true); }
+  }
+
+  const LRS = [
+    { v: 0.0001, n: 'tiny: very slow' },
+    { v: 0.0003, n: 'small: steady' },
+    { v: 0.0008, n: 'good: fast' },
+    { v: 0.0016, n: 'big: overshoots' },
+    { v: 0.0021, n: 'too big: blows up' }
+  ];
+  const D = { w: 0.7, lr: 2, hist: [0.7], last: null, diverged: false };
+  let timer = null;
+  function stopRun() { if (timer) { clearInterval(timer); timer = null; } }
+  function dStep() {
+    if (D.diverged) return;
+    const lr = LRS[D.lr].v, g = gradW(D.w), nw = D.w - lr * g;
+    D.last = { w: D.w, g, lr, nw };
+    D.w = nw; D.hist.push(nw);
+    if (Math.abs(nw - 1.8) > 25) D.diverged = true;
+  }
+  $('#d-lr').addEventListener('input', e => { D.lr = +e.target.value; renderCurrent(); });
+  $('#d-step').addEventListener('click', () => { stopRun(); dStep(); renderCurrent(); });
+  $('#d-run').addEventListener('click', () => {
+    if (timer) return;
+    let n = 0;
+    timer = setInterval(() => { dStep(); n++; renderCurrent(); if (n >= 20 || D.diverged) stopRun(); }, reduced ? 40 : 200);
+  });
+  $('#d-reset').addEventListener('click', () => { stopRun(); D.w = 0.7; D.hist = [0.7]; D.last = null; D.diverged = false; renderCurrent(); });
+
+  function renderDescent() {
+    $('#d-lr').value = D.lr; $('#d-lr-o').textContent = LRS[D.lr].v.toString(); $('#d-lr-name').textContent = LRS[D.lr].n;
+    const steps = D.hist.length - 1;
+    let h = `<div>steps taken: <b>${steps}</b></div>`;
+    if (D.last) {
+      const l = D.last;
+      h += `<div>new w = w − step size × loss slope</div>`;
+      h += `<div>      = ${fmt(l.w, 3)} − ${l.lr} × ${fmt(l.g, 1)}</div>`;
+      h += `<div>      = <b class="ink">${fmt(l.nw, 3)}</b></div>`;
+    } else {
+      h += `<div>w starts at <b class="ink">${fmt(D.w, 3)}</b>. Press "Take one step".</div>`;
+    }
+    h += D.diverged
+      ? `<div class="err"><b>Blew up.</b> Each step overshot further than the last. Lower the learning rate and reset.</div>`
+      : `<div>loss: <b>${fmt(lossW(D.w), 2)}</b>${Math.abs(D.w - 1.8) < 0.005 ? ' <span class="ok">(found the bottom)</span>' : ''}</div>`;
+    $('#d-read').innerHTML = h;
+
+    const p = makePlot($('#cv-d-bowl'), bowlAxes);
+    if (p) {
+      const amber = css('--amber'), ink = css('--ink'), muted = css('--muted');
+      drawBowl(p);
+      for (let i = 1; i < D.hist.length; i++) {
+        const a = D.hist[i - 1], b = D.hist[i];
+        p.seg(a, lossW(a), b, lossW(b), amber, 1.8);
+      }
+      D.hist.slice(0, -1).forEach(w => p.dot(w, lossW(w), muted, 3));
+      if (D.w >= 0.6 && D.w <= 3.0) p.dot(D.w, lossW(D.w), ink, 7, true);
+      else p.text(D.w > 3 ? 2.95 : 0.65, 850, D.w > 3 ? 'off the chart →' : '← off the chart', css('--err'), D.w > 3 ? 'right' : 'left');
+    }
+    const q = makePlot($('#cv-d-fit'), celsiusAxes);
+    if (q) {
+      const ink = css('--ink'), fg = css('--fg');
+      q.fn(x => D.w * x + 32, ink, 2.5);
+      CX.forEach((c, i) => q.dot(c, CY[i], fg, 4.5));
+      q.text(-12, 118, `line: y = ${fmt(D.w, 3)}·x + 32`, ink, 'left');
+    }
+  }
+
+  // ---------- phone plan ----------
+  const PX = Array.from({ length: 13 }, (_, i) => i);
+  const PY = PX.map(x => 20 + 10 * Math.max(0, x - 5));
+  const phoneAxes = { x0: 0, x1: 12.5, y0: 0, y1: 100, xt: [0, 2, 4, 6, 8, 10, 12], yt: [0, 20, 40, 60, 80, 100], xl: 'GB used', yl: 'monthly cost ($)', yf: t => '$' + t };
+  const mx = PX.reduce((a, b) => a + b, 0) / PX.length, my = PY.reduce((a, b) => a + b, 0) / PY.length;
+  const bestW = PX.reduce((a, x, i) => a + (x - mx) * (PY[i] - my), 0) / PX.reduce((a, x) => a + (x - mx) ** 2, 0);
+  const bestB = my - bestW * mx;
+  const phoneLoss = (w, b) => PX.reduce((a, x, i) => a + (w * x + b - PY[i]) ** 2, 0) / PX.length;
+  const F = { w: 5, b: 0, best: false };
+  $('#f-w').addEventListener('input', e => { F.w = +e.target.value; renderCurrent(); });
+  $('#f-b').addEventListener('input', e => { F.b = +e.target.value; renderCurrent(); });
+  $('#f-best').addEventListener('click', () => { F.best = !F.best; renderCurrent(); });
+
+  function renderLine() {
+    $('#f-w').value = F.w; $('#f-w-o').textContent = fmt(F.w, 1);
+    $('#f-b').value = F.b; $('#f-b-o').textContent = fmt(F.b, 0);
+    $('#f-loss').textContent = fmt(phoneLoss(F.w, F.b), 1);
+    $('#f-best-loss').textContent = F.best ? fmt(phoneLoss(bestW, bestB), 1) : '?';
+    $('#f-best').textContent = F.best ? 'Hide the best line' : 'Show the best possible line';
+    const p = makePlot($('#cv-line'), phoneAxes); if (!p) return;
+    const ink = css('--ink'), fg = css('--fg'), err = css('--err'), amber = css('--amber');
+    if (F.best) {
+      p.fn(x => bestW * x + bestB, amber, 2.5, [7, 6]);
+      p.text(0.3, bestB + bestW * 0.3, `best line: still misses`, amber, 'left', 0, -14);
+    }
+    p.fn(x => F.w * x + F.b, ink, 2.5);
+    PX.forEach((x, i) => p.seg(x, PY[i], x, F.w * x + F.b, err, 2));
+    PX.forEach((x, i) => p.dot(x, PY[i], fg, 4.5));
+  }
+
+  // ---------- the bend ----------
+  const B = { x: 8, w1: 1, b1: -5, w2: 10, b2: 20 };
+  for (const k of ['x', 'w1', 'b1', 'w2', 'b2']) {
+    $(`#b-${k}`).addEventListener('input', e => { B[k] = +e.target.value; renderCurrent(); });
+  }
+  function renderBend() {
+    const dec = { x: 1, w1: 1, b1: 1, w2: 1, b2: 0 };
+    for (const k of ['x', 'w1', 'b1', 'w2', 'b2']) { $(`#b-${k}`).value = B[k]; $(`#b-${k}-o`).textContent = fmt(B[k], dec[k]) + (k === 'x' ? ' GB' : ''); }
+    const h = x => B.w1 * x + B.b1, r = x => Math.max(0, h(x)), cost = x => B.w2 * r(x) + B.b2;
+    const hx = h(B.x), rx = r(B.x), cx = cost(B.x);
+    const bendAt = -B.b1 / B.w1;
+    $('#b-flow').innerHTML =
+      `<span class="chip">x = ${fmt(B.x, 1)} GB</span><span class="arrow">→</span>` +
+      `<span class="chip">h = ${fmt(B.w1, 1)} × ${fmt(B.x, 1)} + (${fmt(B.b1, 1)}) = <b>${fmt(hx, 1)}</b></span><span class="arrow">→</span>` +
+      `<span class="chip">max(0, ${fmt(hx, 1)}) = <b>${fmt(rx, 1)}</b></span><span class="arrow">→</span>` +
+      `<span class="chip">cost = ${fmt(B.w2, 1)} × ${fmt(rx, 1)} + ${fmt(B.b2, 0)} = <b class="ink">$${fmt(cx, 2)}</b></span>`;
+    $('#b-where').innerHTML = `The bend sits where h crosses zero: x = −b1 ÷ w1 = <b>${fmt(bendAt, 1)} GB</b>.`;
+    const ink = css('--ink'), fg = css('--fg'), err = css('--err'), muted = css('--muted');
+    const p1 = makePlot($('#cv-b1'), { x0: 0, x1: 12.5, y0: -10, y1: 15, xt: [0, 4, 8, 12], yt: [-10, -5, 0, 5, 10, 15], xl: 'GB used (x)', yl: 'h' });
+    if (p1) {
+      p1.fn(h, err, 2.5, [6, 5], 0, Math.min(bendAt, 12.5));
+      p1.fn(h, ink, 2.5, [], Math.max(bendAt, 0), 12.5);
+      p1.dot(B.x, hx, hx < 0 ? err : ink, 6, true);
+    }
+    const p2 = makePlot($('#cv-b2'), { x0: 0, x1: 12.5, y0: -10, y1: 15, xt: [0, 4, 8, 12], yt: [-10, -5, 0, 5, 10, 15], xl: 'GB used (x)', yl: 'max(0, h)' });
+    if (p2) {
+      p2.fn(h, muted, 1.2, [3, 4]);
+      p2.fn(r, ink, 2.5);
+      p2.dot(B.x, rx, ink, 6, true);
+    }
+    const p3 = makePlot($('#cv-b3'), { x0: 0, x1: 12.5, y0: 0, y1: 120, xt: [0, 4, 8, 12], yt: [0, 40, 80, 120], xl: 'GB used (x)', yl: 'cost ($)', yf: t => '$' + t });
+    if (p3) {
+      PX.forEach((x, i) => p3.dot(x, PY[i], fg, 3.8));
+      p3.fn(cost, ink, 2.5);
+      p3.dot(B.x, cx, ink, 6, true);
+    }
+  }
+
+  // ---------- many bends ----------
+  const target = x => 55 + 25 * Math.sin(0.8 * x) + 2.5 * x;
+  const N = { n: 3 };
+  $('#n-n').addEventListener('input', e => { N.n = +e.target.value; renderCurrent(); });
+  function renderMany() {
+    $('#n-n').value = N.n; $('#n-n-o').textContent = N.n;
+    const pieces = N.n + 1, wd = 12 / pieces;
+    const knots = Array.from({ length: pieces + 1 }, (_, k) => k * wd);
+    const approx = x => {
+      const k = Math.min(Math.floor(x / wd), pieces - 1);
+      const a = knots[k], b = knots[k + 1], t = (x - a) / (b - a);
+      return target(a) + t * (target(b) - target(a));
+    };
+    let miss = 0; for (let i = 0; i <= 400; i++) { const x = 12 * i / 400; miss += Math.abs(approx(x) - target(x)); } miss /= 401;
+    $('#n-read').innerHTML =
+      `<div>${N.n} bend unit${N.n === 1 ? '' : 's'} → ${pieces} straight piece${pieces === 1 ? '' : 's'}</div>` +
+      `<div>weights needed: about ${3 * N.n + 2}</div>` +
+      `<div>average miss from the curve: <b>${fmt(miss, 2)}</b></div>`;
+    const p = makePlot($('#cv-many'), { x0: 0, x1: 12, y0: 0, y1: 120, xt: [0, 2, 4, 6, 8, 10, 12], yt: [0, 20, 40, 60, 80, 100, 120], xl: 'input', yl: 'output' });
+    if (!p) return;
+    const ink = css('--ink'), muted = css('--muted'), amber = css('--amber');
+    p.fn(target, muted, 5, [2, 6]);
+    p.fn(approx, ink, 2.5);
+    knots.slice(1, -1).forEach(x => p.dot(x, target(x), amber, 5));
+    p.text(0.3, 112, 'dotted: the curve to match', muted, 'left');
+    p.text(0.3, 102, 'blue: straight pieces', ink, 'left');
+    if (N.n) p.text(0.3, 92, 'orange: the bends', amber, 'left');
+  }
+
+  // ---------- navigation ----------
+  const slides = [...document.querySelectorAll('.slide[data-id]')];
+  document.addEventListener('click', e => {
+    const g = e.target.closest && e.target.closest('[data-go]');
+    if (!g) return;
+    const i = slides.findIndex(s => s.dataset.id === g.dataset.go);
+    if (i >= 0) show(i);
+  });
+  const renderers = { 'big-picture': () => {}, model: renderModel, loss: renderLoss, slope: renderSlope, chain: renderChain, descent: renderDescent, 'line-limit': renderLine, bend: renderBend, 'many-bends': renderMany, loop: () => {} };
+  const nav = $('#steps');
+  slides.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<span class="n">${i}</span>${s.dataset.name}`;
+    b.addEventListener('click', () => show(i));
+    nav.appendChild(b);
+  });
+  let cur = 0, raf = 0;
+  function renderCurrent() {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => renderers[slides[cur].dataset.id]());
+  }
+  function show(i, fromHash = false) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    if (slides[cur].dataset.id !== 'descent') stopRun();
+    slides.forEach((s, k) => { s.hidden = k !== cur; });
+    [...nav.children].forEach((b, k) => { if (k === cur) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+    nav.children[cur].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    $('#prev').disabled = cur === 0;
+    $('#next').disabled = cur === slides.length - 1;
+    $('#count').textContent = `Step ${cur} of ${slides.length - 1}`;
+    const id = slides[cur].dataset.id;
+    if (!fromHash && location.hash !== '#' + id) location.hash = id;
+    if (!fromHash) window.scrollTo(0, 0);
+    renderCurrent();
+  }
+  $('#prev').addEventListener('click', () => show(cur - 1));
+  $('#next').addEventListener('click', () => show(cur + 1));
+  document.addEventListener('keydown', e => {
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
+    if (e.key === 'ArrowRight') show(cur + 1);
+    if (e.key === 'ArrowLeft') show(cur - 1);
+  });
+  const fromHashIdx = () => slides.findIndex(s => '#' + s.dataset.id === location.hash);
+  window.addEventListener('hashchange', () => { const i = fromHashIdx(); if (i >= 0 && i !== cur) show(i, true); });
+
+  new ResizeObserver(renderCurrent).observe($('#main'));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderCurrent);
+  new MutationObserver(renderCurrent).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(renderCurrent);
+
+  const start = fromHashIdx();
+  show(start >= 0 ? start : 0, true);
+})();
+</script>
